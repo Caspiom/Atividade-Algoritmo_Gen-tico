@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Atividade de Algoritmo Genético (com PyGAD)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 p-4 md:p-8">
+
+    <div class="max-w-5xl mx-auto bg-white shadow-xl rounded-lg overflow-hidden">
+        <header class="bg-teal-600 text-white p-6">
+            <h1 class="text-3xl font-bold">Atividade: Algoritmo Genético </h1>
+            <p class="mt-2 text-lg">Interface gráfica para o servidor Python (PyGAD)</p>
+        </header>
+        
+        <main class="p-6 md:p-8">
+            
+            <div class="space-y-6">
+                <h2 class="text-2xl font-semibold border-b border-gray-300 pb-2">Simulador e Resultados</h2>
+                
+                <div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 rounded-md" role="alert">
+                  <p class="font-bold">Importante!</p>
+                  <p>Para este botão funcionar, o servidor Python (<code>app.py</code>) deve estar em execução no seu computador.</p>
+                </div>
+
+                <button id="runButton" 
+                        class="w-full bg-teal-600 text-white font-semibold py-3 px-6 rounded-lg shadow-md hover:bg-teal-700 transition duration-300 ease-in-out text-lg">
+                    Iniciar Experimentos (Chamar Servidor PyGAD)
+                </button>
+                
+                <div id="loading" class="hidden text-center p-4 space-y-2">
+                    <div class="inline-block w-8 h-8 border-4 border-teal-500 border-t-transparent rounded-full animate-spin"></div>
+                    <p class="text-gray-600">Conectando ao servidor PyGAD (http://127.0.0.1:5000)...</p>
+                    <p class="text-sm text-gray-500">Isso pode levar alguns segundos, pois está rodando 300 simulações em Python.</p>
+                </div>
+
+                <div id="error" class="hidden text-center p-4 rounded-md bg-red-100 text-red-700">
+                    <p class="font-bold">Ocorreu um Erro!</p>
+                    <p id="error-message"></p>
+                </div>
+
+                <div id="tabela-container" class="hidden">
+                    <h3 class="text-xl font-semibold mb-3">Tabela Comparativa (Melhor Valor de 100 Execuções)</h3>
+                    <div id="tabela-resultados" class="overflow-x-auto rounded-lg shadow"></div>
+                </div>
+
+                <div id="grafico-container" class="hidden">
+                    <h3 class="text-xl font-semibold mb-3">Convergência (Pop=8, 1 Execução)</h3>
+                    <div class="p-4 bg-gray-50 rounded-lg shadow">
+                        <canvas id="grafico-geracoes"></canvas>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const API_URL = "http://127.0.0.1:5000/run-experiments";
+        let chartInstance = null; 
+        
+
+        function renderTabela(data) {
+            const container = document.getElementById('tabela-resultados');
+            
+            let html = `
+                <table class="min-w-full divide-y divide-gray-200 bg-white">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tamanho da População</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Melhor Valor f(x) (após 100 execuções)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200">
+            `;
+            
+            data.forEach(row => {
+                html += `
+                    <tr>
+                        <td class="px-6 py-4 whitespace-nowrap font-medium text-gray-900">${row.pop_size} indivíduos</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-gray-700 font-mono">${row.best_fx.toExponential(6)}</td>
+                    </tr>
+                `;
+            });
+            
+            html += `</tbody></table>`;
+            container.innerHTML = html;
+            document.getElementById('tabela-container').classList.remove('hidden');
+        }
+
+        function renderGrafico(historico) {
+            const ctx = document.getElementById('grafico-geracoes').getContext('2d');
+            const labels = historico.map((_, i) => `G ${i + 1}`);
+
+            if (chartInstance) {
+                chartInstance.destroy(); 
+            }
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Melhor Valor f(x) por Geração (Pop=8)',
+                        data: historico,
+                        borderColor: 'rgb(13, 148, 136)', 
+                        backgroundColor: 'rgba(13, 148, 136, 0.1)',
+                        fill: true,
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: {
+                            title: { display: true, text: 'Valor Mínimo f(x)' },
+                            beginAtZero: true
+                        },
+                        x: {
+                            title: { display: true, text: 'Geração' }
+                        }
+                    },
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `f(x): ${context.parsed.y.toFixed(6)}`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            document.getElementById('grafico-container').classList.remove('hidden');
+        }
+
+
+        async function iniciarExperimentos() {
+            const button = document.getElementById('runButton');
+            const loading = document.getElementById('loading');
+            const errorContainer = document.getElementById('error');
+            const errorMessage = document.getElementById('error-message');
+            
+            button.disabled = true;
+            button.textContent = "Executando...";
+            loading.classList.remove('hidden');
+            errorContainer.classList.add('hidden');
+            document.getElementById('tabela-container').classList.add('hidden');
+            document.getElementById('grafico-container').classList.add('hidden');
+            
+            try {
+                console.log("Iniciando fetch para " + API_URL);
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                console.log("Resposta recebida do servidor:", response);
+
+                if (!response.ok) {
+                    throw new Error(`Erro de Servidor: ${response.status} ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                console.log("Dados JSON recebidos:", data);
+
+                // --- Renderiza os resultados ---
+                if (!data.table) {
+                    throw new Error("Resposta do servidor não continha a chave 'table'.");
+                }
+                if (!data.graph) {
+                    throw new Error("Resposta do servidor não continha a chave 'graph'.");
+                }
+                
+                console.log("Renderizando tabela...");
+                renderTabela(data.table);
+                
+                console.log("Renderizando gráfico...");
+                renderGrafico(data.graph);
+                
+                console.log("Renderização concluída com sucesso.");
+
+            } catch (err) {
+                // --- Mostra Erro ---
+                console.error("Erro no processo de experimentos:", err);
+                
+                // Agora a mensagem de erro será mais específica
+                if (err.message.includes("Failed to fetch")) {
+                    errorMessage.textContent = "Erro de Conexão: Não foi possível conectar ao servidor Python (app.py). Verifique se ele está em execução e tente novamente.";
+                } else {
+                    errorMessage.textContent = "Erro ao processar dados: " + err.message;
+                }
+                
+                errorContainer.classList.remove('hidden');
+            } finally {
+                // --- Finaliza o Loading ---
+                loading.classList.add('hidden');
+                button.disabled = false;
+                button.textContent = "Iniciar Experimentos Novamente (Chamar Servidor PyGAD)";
+            }
+        }
+
+        document.getElementById('runButton').addEventListener('click', iniciarExperimentos);
+    </script>
+</body>
+</html>
